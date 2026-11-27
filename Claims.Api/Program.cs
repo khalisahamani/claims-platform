@@ -1,13 +1,20 @@
 using Claims.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Claims.Api.Endpoints;
+using System.Text.Json.Serialization;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<ClaimsDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("ClaimsDb")));
+
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+app.MapClaimEndpoints();
 
 var app = builder.Build();
 

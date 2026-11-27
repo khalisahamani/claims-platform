@@ -1,0 +1,20 @@
+@base = http://localhost:5284/api/claims
+
+POST {{base}}
+Content-Type: application/json
+
+{ "claimantName": "Test User", "claimantEmail": "t@example.com",
+  "description": "Rear-ended at traffic light", "incidentDate": "2026-11-20",
+  "amountClaimed": 4500 }
+
+### Copy the id from the response into the lines below
+POST {{base}}/PASTE-ID/assign
+Content-Type: application/json
+
+{ "officer": "officer1" }
+
+### Should FAIL with 409 (approving before review)
+POST {{base}}/PASTE-ID/decide
+Content-Type: application/json
+
+{ "approved": true, "approvedAmount": 4000, "reason": "ok", "decidedBy": "officer1" }
