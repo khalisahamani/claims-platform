@@ -1,6 +1,7 @@
 using Claims.Api.Data;
 using Claims.Api.Domain;
 using Microsoft.EntityFrameworkCore;
+using Claims.Api.Messaging;
 
 namespace Claims.Api.Endpoints;
 
@@ -19,7 +20,7 @@ public static class ClaimEndpoints
         var g = app.MapGroup("/api/claims");
 
         // Claimant: submit a claim
-        g.MapPost("/", async (SubmitClaimRequest r, ClaimsDbContext db) =>
+        g.MapPost("/", async (SubmitClaimRequest r, ClaimsDbContext db, ClaimEventPublisher pub) =>
         {
             if (r.AmountClaimed <= 0) return Results.BadRequest("Amount must be positive.");
             if (r.IncidentDate.Date > DateTime.UtcNow.Date) return Results.BadRequest("Incident date is in the future.");
@@ -34,6 +35,7 @@ public static class ClaimEndpoints
             };
             db.Claims.Add(c);
             await db.SaveChangesAsync();
+            await pub.PublishAsync(new ClaimStatusChanged(c.Id, c.ClaimNumber, c.Status.ToString(), DateTime.UtcNow));
             return Results.Created($"/api/claims/{c.Id}", c);
         })
         .RequireRole("claimant");
@@ -50,18 +52,18 @@ public static class ClaimEndpoints
         .RequireRole("staff");
 
         // Staff: pick up a claim
-        g.MapPost("/{id:guid}/assign", (Guid id, AssignRequest r, ClaimsDbContext db) =>
-            Transition(id, db, c => { c.TransitionTo(ClaimStatus.Assigned); c.AssignedOfficer = r.Officer; }))
+        g.MapPost("/{id:guid}/assign", (Guid id, AssignRequest r, ClaimsDbContext db, ClaimEventPublisher pub) =>
+            Transition(id, db, pub, c => { c.TransitionTo(ClaimStatus.Assigned); c.AssignedOfficer = r.Officer; }))
         .RequireRole("staff");
 
         // Staff: start the review
-        g.MapPost("/{id:guid}/start-review", (Guid id, ClaimsDbContext db) =>
-            Transition(id, db, c => c.TransitionTo(ClaimStatus.UnderReview)))
+        g.MapPost("/{id:guid}/start-review", (Guid id, ClaimsDbContext db, ClaimEventPublisher pub ) =>
+            Transition(id, db, pub, c => c.TransitionTo(ClaimStatus.UnderReview)))
         .RequireRole("staff");
 
         // Staff: ask the claimant for more information
-        g.MapPost("/{id:guid}/request-info", (Guid id, RequestInfoRequest r, ClaimsDbContext db) =>
-            Transition(id, db, c =>
+        g.MapPost("/{id:guid}/request-info", (Guid id, RequestInfoRequest r, ClaimsDbContext db, ClaimEventPublisher pub) =>
+            Transition(id, db, pub, c =>
             {
                 c.TransitionTo(ClaimStatus.InfoRequested);
                 db.InfoRequests.Add(new InfoRequest { ClaimId = c.Id, Message = r.Message });
@@ -69,8 +71,8 @@ public static class ClaimEndpoints
         .RequireRole("staff");
 
         // Claimant: answer the open info request
-        g.MapPost("/{id:guid}/respond-info", (Guid id, RespondInfoRequest r, ClaimsDbContext db) =>
-            Transition(id, db, c =>
+        g.MapPost("/{id:guid}/respond-info", (Guid id, RespondInfoRequest r, ClaimsDbContext db, ClaimEventPublisher pub) =>
+            Transition(id, db, pub, c =>
             {
                 var open = c.InfoRequests.FirstOrDefault(i => i.Response == null)
                     ?? throw new InvalidOperationException("No open info request.");
@@ -81,8 +83,8 @@ public static class ClaimEndpoints
         .RequireRole("claimant");
 
         // Staff: approve or reject
-        g.MapPost("/{id:guid}/decide", (Guid id, DecideRequest r, ClaimsDbContext db) =>
-            Transition(id, db, c =>
+        g.MapPost("/{id:guid}/decide", (Guid id, DecideRequest r, ClaimsDbContext db, ClaimEventPublisher pub) =>
+            Transition(id, db, pub, c =>
             {
                 if (r.Approved && (r.ApprovedAmount is null or <= 0 || r.ApprovedAmount > c.AmountClaimed))
                     throw new InvalidOperationException("Approved amount must be between 0 and the claimed amount.");
@@ -100,13 +102,14 @@ public static class ClaimEndpoints
     }
 
     // Shared helper: load, apply the change, save; a broken rule returns 409 Conflict
-    private static async Task<IResult> Transition(Guid id, ClaimsDbContext db, Action<Claim> change)
+    private static async Task<IResult> Transition(Guid id, ClaimsDbContext db, ClaimEventPublisher pub, Action<Claim> change)
     {
         var c = await db.Claims.Include(x => x.InfoRequests).FirstOrDefaultAsync(x => x.Id == id);
         if (c is null) return Results.NotFound();
         try { change(c); }
         catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
         await db.SaveChangesAsync();
+        await pub.PublishAsync(new ClaimStatusChanged(c.Id, c.ClaimNumber, c.Status.ToString(), DateTime.UtcNow));
         return Results.Ok(new { c.Id, c.ClaimNumber, Status = c.Status.ToString(), c.AssignedOfficer });
     }
 }

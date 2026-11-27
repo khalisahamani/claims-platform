@@ -2,6 +2,7 @@ using Claims.Api.Data;
 using Claims.Api.Endpoints;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
+using Claims.Api.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +15,8 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddSingleton<ClaimEventPublisher>();
+builder.Services.AddHostedService<ClaimNotificationConsumer>();
 
 // 2. Build the app
 var app = builder.Build();

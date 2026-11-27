@@ -2,19 +2,22 @@
 
 POST {{base}}
 Content-Type: application/json
+X-Role: claimant
 
 { "claimantName": "Test User", "claimantEmail": "t@example.com",
   "description": "Rear-ended at traffic light", "incidentDate": "2026-11-20",
   "amountClaimed": 4500 }
 
 ### Copy the id from the response into the lines below
-POST {{base}}/PASTE-ID/assign
+POST {{base}}/295f8192-40a3-4945-8421-1f60b697f77d/assign
 Content-Type: application/json
+X-Role: staff
 
 { "officer": "officer1" }
 
 ### Should FAIL with 409 (approving before review)
-POST {{base}}/PASTE-ID/decide
+POST {{base}}/295f8192-40a3-4945-8421-1f60b697f77d/decide
 Content-Type: application/json
+X-Role: staff
 
 { "approved": true, "approvedAmount": 4000, "reason": "ok", "decidedBy": "officer1" }
