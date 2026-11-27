@@ -29,4 +29,6 @@ app.UseHttpsRedirection();
 
 app.MapClaimEndpoints();
 
+app.MapDashboardEndpoints();
+
 app.Run();

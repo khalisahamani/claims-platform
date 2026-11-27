@@ -35,9 +35,10 @@ public static class ClaimEndpoints
             db.Claims.Add(c);
             await db.SaveChangesAsync();
             return Results.Created($"/api/claims/{c.Id}", c);
-        });
+        })
+        .RequireRole("claimant");
 
-        // Anyone: view one claim with its history
+        // Anyone: view one claim with its history (no role check)
         g.MapGet("/{id:guid}", async (Guid id, ClaimsDbContext db) =>
             await db.Claims.Include(c => c.InfoRequests).Include(c => c.Decision)
                 .FirstOrDefaultAsync(c => c.Id == id) is { } c ? Results.Ok(c) : Results.NotFound());
@@ -45,15 +46,18 @@ public static class ClaimEndpoints
         // Staff: list claims, e.g. ?status=Submitted for the unassigned queue
         g.MapGet("/", async (ClaimStatus? status, ClaimsDbContext db) =>
             Results.Ok(await db.Claims.Where(c => status == null || c.Status == status)
-                .OrderBy(c => c.CreatedAt).ToListAsync()));
+                .OrderBy(c => c.CreatedAt).ToListAsync()))
+        .RequireRole("staff");
 
         // Staff: pick up a claim
         g.MapPost("/{id:guid}/assign", (Guid id, AssignRequest r, ClaimsDbContext db) =>
-            Transition(id, db, c => { c.TransitionTo(ClaimStatus.Assigned); c.AssignedOfficer = r.Officer; }));
+            Transition(id, db, c => { c.TransitionTo(ClaimStatus.Assigned); c.AssignedOfficer = r.Officer; }))
+        .RequireRole("staff");
 
         // Staff: start the review
         g.MapPost("/{id:guid}/start-review", (Guid id, ClaimsDbContext db) =>
-            Transition(id, db, c => c.TransitionTo(ClaimStatus.UnderReview)));
+            Transition(id, db, c => c.TransitionTo(ClaimStatus.UnderReview)))
+        .RequireRole("staff");
 
         // Staff: ask the claimant for more information
         g.MapPost("/{id:guid}/request-info", (Guid id, RequestInfoRequest r, ClaimsDbContext db) =>
@@ -61,7 +65,8 @@ public static class ClaimEndpoints
             {
                 c.TransitionTo(ClaimStatus.InfoRequested);
                 db.InfoRequests.Add(new InfoRequest { ClaimId = c.Id, Message = r.Message });
-            }));
+            }))
+        .RequireRole("staff");
 
         // Claimant: answer the open info request
         g.MapPost("/{id:guid}/respond-info", (Guid id, RespondInfoRequest r, ClaimsDbContext db) =>
@@ -72,7 +77,8 @@ public static class ClaimEndpoints
                 c.TransitionTo(ClaimStatus.UnderReview);
                 open.Response = r.Response;
                 open.RespondedAt = DateTime.UtcNow;
-            }));
+            }))
+        .RequireRole("claimant");
 
         // Staff: approve or reject
         g.MapPost("/{id:guid}/decide", (Guid id, DecideRequest r, ClaimsDbContext db) =>
@@ -89,7 +95,8 @@ public static class ClaimEndpoints
                     Reason = r.Reason,
                     DecidedBy = r.DecidedBy
                 });
-            }));
+            }))
+        .RequireRole("staff");
     }
 
     // Shared helper: load, apply the change, save; a broken rule returns 409 Conflict
