@@ -1,4 +1,8 @@
+using Claims.Api.Data;
+using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddDbContext<ClaimsDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("ClaimsDb")));
 
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
